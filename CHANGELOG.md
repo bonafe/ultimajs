@@ -3,6 +3,12 @@
 Follows [Semantic Versioning](https://semver.org/); the version lives in `ComponentBase.VERSION`.
 Below 1.0.0, minor versions may contain behavior changes (listed under **Changed**).
 
+## 0.4.1
+
+### Fixed
+- A light-DOM component also processed the `data-bind`/`data-class`/`data-style`/`data-on` written by its parent on its own element, against its own state: `data-bind='{"data-state":"path"}'` erased the child's state and `data-on` looked up the method in the child. Those attributes now belong to the parent only.
+- A component that was the top node of a `data-for`/`data-if` body had its content processed with the parent's scope on every parent render.
+
 ## 0.4.0
 
 ### Added

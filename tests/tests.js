@@ -41,6 +41,13 @@ class Events extends ReactiveComponent {
 }
 customElements.define('t-events', Events);
 
+class HostParent extends ReactiveComponent {
+    constructor() { super({ templateUrl: 'fixtures/host-parent.html', shadowDom: false }, import.meta.url); this.pings = []; }
+    onPing(event, scope) { this.pings.push(scope.item?.id ?? 'fixed'); }
+}
+define('t-host-child', 'fixtures/host-child.html');
+customElements.define('t-host-parent', HostParent);
+
 class Computed extends ReactiveComponent {
     constructor() { super({ templateUrl: 'fixtures/computed.html', shadowDom: false }, import.meta.url); this.seen = []; }
     computed() { return { fullName: `${this.state?.first ?? ''} ${this.state?.last ?? ''}`.trim() }; }
@@ -185,6 +192,51 @@ test('a light-DOM child keeps its own bindings and refs (no parent scope leak)',
     assert(kid.querySelector('.c').textContent === 'CHILD', `child shows "${kid.querySelector('.c').textContent}"`);
     assert(element.refs.mine && element.refs.inner === undefined, 'parent collected the child\'s ref');
     assert(kid.refs.inner, 'child lost its own ref');
+});
+
+const hostState = (suffix = '') => ({
+    label: 'PARENT', tags: ['p1', 'p2', 'p3'], flag: true, color: 'red',
+    kid: { label: 'KID' + suffix, tags: ['k'] },
+    items: [{ id: 1, label: 'one' + suffix, tags: ['a', 'b'] }, { id: 2, label: 'two' + suffix, tags: [] }],
+});
+const childView = child => [child.querySelector('.text').textContent, child.querySelector('.bound').textContent,
+    [...child.querySelectorAll('li')].map(li => li.textContent).join()].join('/');
+const mountHosts = async () => {
+    const element = await mount('t-host-parent', hostState());
+    const children = [...element.querySelectorAll('t-host-child')];
+    await Promise.all(children.map(child => settleOrTimeout(child.whenLoaded())));
+    return { element, children };
+};
+
+test('bindings written on a light-DOM child belong to the parent, not to the child', async () => {
+    const { element, children: [fixed] } = await mountHosts();
+    for (const suffix of ['', '2', '3']) {
+        element.state = hostState(suffix);
+        assert(fixed.state?.label === 'KID' + suffix, `child state is ${JSON.stringify(fixed.state)}`);
+        assert(childView(fixed) === `KID${suffix}/KID${suffix}/k`, childView(fixed));
+        assert(fixed.classList.contains('marked') && fixed.style.color === 'red', 'parent class/style lost');
+    }
+});
+
+test('data-on on a child host calls only the parent, once, without errors in the child', async () => {
+    const { element, children } = await mountHosts();
+    const errors = [];
+    const original = console.error;
+    console.error = (...args) => errors.push(args.join(' '));
+    try {
+        children.forEach(child => child.dispatchEvent(new CustomEvent('ping', { bubbles: true })));
+    } finally { console.error = original; }
+    assert(JSON.stringify(element.pings) === '["fixed",1,2]', JSON.stringify(element.pings));
+    assert(!errors.length, errors.join());
+});
+
+test('a child that is the top node of a data-for body keeps its content across parent renders', async () => {
+    const { element, children: [, one, two] } = await mountHosts();
+    for (const suffix of ['', '2', '3']) {
+        element.state = hostState(suffix);
+        assert(childView(one) === `one${suffix}/one${suffix}/a,b`, childView(one));
+        assert(childView(two) === `two${suffix}/two${suffix}/`, childView(two));
+    }
 });
 
 // --- loading infrastructure ---
